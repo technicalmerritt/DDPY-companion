@@ -1,0 +1,9 @@
+<resources>
+    <color name="bg">#0d1022</color>
+    <color name="nav">#0a0c1b</color>
+    <style name="Theme.MatCoach" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@color/bg</item>
+        <item name="android:statusBarColor">@color/bg</item>
+        <item name="android:navigationBarColor">@color/nav</item>
+    </style>
+</resources>

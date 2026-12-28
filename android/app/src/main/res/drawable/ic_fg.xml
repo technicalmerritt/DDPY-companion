@@ -1,0 +1,6 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
+    <!-- A figure in a pike pose on a mat. -->
+    <path android:strokeColor="#0d1022" android:strokeWidth="7" android:strokeLineCap="round" android:strokeLineJoin="round" android:pathData="M34,70 L54,40 L74,70" />
+    <path android:fillColor="#0d1022" android:pathData="M42.5,60.5 m-5,0 a5,5 0 1,0 10,0 a5,5 0 1,0 -10,0" />
+    <path android:strokeColor="#c8ff5a" android:strokeWidth="5" android:strokeLineCap="round" android:pathData="M30,77 H78" />
+</vector>

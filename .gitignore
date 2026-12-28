@@ -1,0 +1,12 @@
+node_modules/
+web/dist/
+android/.gradle/
+android/build/
+android/app/build/
+android/local.properties
+.kotlin/
+# Signing keys and backups never belong in the repository.
+*.p12
+*.jks
+*.keystore
+*.mcbak

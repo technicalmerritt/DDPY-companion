@@ -1,0 +1,49 @@
+plugins {
+    id 'com.android.application'
+    id 'org.jetbrains.kotlin.android'
+}
+
+// A release build is signed with the key named in the environment (never stored in the repository).
+// Without it the build falls back to the debug key, which is fine for testing but cannot update a release install.
+def keystore = System.getenv('MATCOACH_KEYSTORE')
+
+android {
+    namespace 'uk.matcoach.app'
+    compileSdk 36
+    defaultConfig {
+        applicationId 'uk.matcoach.app'
+        minSdk 26
+        targetSdk 34
+        versionCode((project.findProperty('versionCode') ?: '1') as int)
+        versionName project.findProperty('versionName') ?: '0.1.0'
+    }
+    signingConfigs {
+        release {
+            if (keystore) {
+                storeFile file(keystore)
+                storePassword System.getenv('MATCOACH_KEYSTORE_PASS')
+                keyAlias 'matcoach'
+                keyPassword System.getenv('MATCOACH_KEYSTORE_PASS')
+            }
+        }
+    }
+    buildTypes {
+        release {
+            minifyEnabled false
+            signingConfig keystore ? signingConfigs.release : signingConfigs.debug
+        }
+    }
+    // The web app is built into web/dist and packed as the APK's assets.
+    sourceSets { main { assets.srcDirs = ["$rootDir/../web/dist"] } }
+    buildFeatures { buildConfig true }
+    compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
+    kotlinOptions { jvmTarget = '17' }
+    lint { abortOnError false; checkReleaseBuilds false }
+}
+
+dependencies {
+    implementation 'androidx.activity:activity-ktx:1.9.3'
+    implementation 'androidx.documentfile:documentfile:1.0.1'
+    implementation 'androidx.health.connect:connect-client:1.1.0'
+    implementation 'org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0'
+}
