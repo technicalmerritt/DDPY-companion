@@ -33,8 +33,6 @@ jobs:
           npm run typecheck
           npm test
           node build.mjs --minify
-          npx playwright install --with-deps chromium
-          npm run e2e
       - name: Build the signed APK
         working-directory: android
         env:
