@@ -10,6 +10,7 @@ import { S, boot, render } from './ui/core';
 import './ui/today'; import './ui/library'; import './ui/plan'; import './ui/weights';
 import { onboarding } from './ui/more';
 import { today } from './dates';
+import { pose, POSE_NAMES } from './ui/gfx';
 
 async function main() {
   // Development switch: ?today=2027-01-06 pins the date.
@@ -24,7 +25,7 @@ async function main() {
   }
   if (meta<number | null>('protein_target', null) === null) setMeta('protein_target', profile.protein_target);
   S.date = today();
-  if (pin) (window as any).MatCoachTest = { applySync };            // test hook, only with the pinned clock
+  if (pin) (window as any).MatCoachTest = { applySync, pose, POSE_NAMES };            // test hook, only with the pinned clock
   boot(); render();
   if (!meta('onboarded', false)) onboarding();
   // Once Health Connect has been synced by hand, refresh quietly on each open.

@@ -1,23 +1,59 @@
 // Drawn graphics: pose figures, progress rings and small icons. All original artwork.
 import type { Workout } from '../types';
 
-const POSES: Record<string, [string, number, number]> = {
-  dog: ['<path d="M18 90 60 30 102 90"/>', 35, 70],
-  warrior: ['<path d="M24 92 36 62 62 58 104 92M62 58V30M20 30H104"/>', 62, 15],
-  tree: ['<path d="M60 94V56L82 68 62 76M60 56V32M60 34 44 20 60 5 76 20Z"/>', 60, 20],
-  fold: ['<path d="M30 88H102M36 86C40 70 60 62 78 66L98 82"/>', 88, 60],
-  plank: ['<path d="M26 90 30 56 106 86M30 56 50 90"/>', 19, 47],
-  star: ['<path d="M38 94 60 58 82 94M60 58V32M32 8 60 32 88 8"/>', 60, 18],
-  press: ['<path d="M48 94 60 58 72 94M60 58V32M60 34 40 26 38 8M60 34 80 26 82 8"/><path d="M28 8H48M72 8H92" stroke-width="13"/>', 60, 19],
+// Each figure is drawn on a 200 by 200 canvas: limbs as rounded strokes, then the head.
+// [limb paths, head x, head y, extra props drawn in the accent tone]
+const POSES: Record<string, [string, number, number, string?]> = {
+  downdog: ['M38 172 72 112 104 62 168 172', 70, 138],
+  plank: ['M52 172 58 118 172 166', 40, 104],
+  sideplank: ['M60 172 70 118 176 170M70 118 84 56', 52, 100],
+  chair: ['M92 176 130 142 86 128 110 76 164 50', 104, 50],
+  cobra: ['M182 170 112 166 66 108M70 116 58 170', 56, 86],
+  warrior: ['M56 176 56 134 100 116 168 176M100 116 100 62M28 72 172 72', 100, 40],
+  lunge: ['M58 176 60 134 106 126 172 174M106 126 106 68M106 72 84 26M106 72 128 26', 106, 46],
+  tree: ['M100 180 100 110 136 132 104 148M100 110 100 68M100 72 68 50 100 16 132 50 100 72', 100, 46],
+  balance: ['M96 180 96 112 172 96M96 112 44 106 10 124', 28, 90],
+  boat: ['M164 86 104 160 62 96M70 108 126 112', 50, 74],
+  fold: ['M172 166 72 160 126 122 166 150', 142, 106],
+  child: ['M166 172 122 170 152 138C128 118 98 128 82 150L30 170', 62, 160],
+  star: ['M60 180 100 122 140 180M100 122 100 70M52 30 100 72 148 30', 100, 46, 'M22 96h16M162 96h16M30 134l14-6M170 134l-14-6'],
+  press: ['M84 180 100 124 116 180M100 124 100 70M100 74 68 58 66 24M100 74 132 58 134 24', 100, 48, 'M44 22h44M112 22h44'],
 };
-const GOAL_POSE: Record<string, string> = {
-  strength: 'dog', muscle: 'plank', legs: 'warrior', balance: 'tree', skill: 'tree', core: 'plank',
-  conditioning: 'star', mobility: 'fold', recovery: 'fold',
+// A backdrop motif for each kind of training, drawn behind the figure.
+const MOTIFS: Record<string, string> = {
+  bolt: '<path d="M158 6 126 62h22l-14 44 44-62h-24Z" fill="currentColor" stroke="none"/>',
+  flame: '<path d="M14 118h20l10-26 14 50 12-36 8 12h16"/><path d="M160 10c6 14 20 20 20 38a20 20 0 0 1-40 0c0-10 6-14 10-22 4 6 6 8 8 8 2-8-2-14 2-24Z" fill="currentColor" stroke="none"/>',
+  wave: '<path d="M8 34c20-18 40 18 60 0s40 18 60 0 40 18 60 0M8 60c20-18 40 18 60 0s40 18 60 0 40 18 60 0"/>',
+  moon: '<path d="M180 50a34 34 0 0 1-44-44 34 34 0 1 0 44 44Z" fill="currentColor" stroke="none"/><path d="M40 26v12M34 32h12M72 60v8M68 64h8M22 74v8M18 78h8"/>',
+  orbit: '<ellipse cx="100" cy="100" rx="94" ry="34" transform="rotate(-24 100 100)"/><circle cx="182" cy="56" r="9" fill="currentColor" stroke="none"/>',
+  rings: '<circle cx="100" cy="112" r="90"/><circle cx="100" cy="112" r="64"/><circle cx="100" cy="112" r="38"/>',
+  peaks: '<path d="M2 150 50 74 84 118 132 36 198 150"/><path d="M116 62 132 36 148 64 132 56Z" fill="currentColor" stroke="none"/>',
+  spark: '<path d="M164 8l6 18 18 6-18 6-6 18-6-18-18-6 18-6ZM30 36l4 10 10 4-10 4-4 10-4-10-10-4 10-4Z" fill="currentColor" stroke="none"/>',
+  plates: '<circle cx="26" cy="96" r="20"/><circle cx="26" cy="96" r="6" fill="currentColor" stroke="none"/><circle cx="178" cy="130" r="14"/><circle cx="178" cy="130" r="4" fill="currentColor" stroke="none"/>',
 };
-export const poseFor = (w?: Workout) => (w ? GOAL_POSE[w.main_goal] ?? 'dog' : 'press');
+// Which figures and backdrop suit each main goal. A workout always gets the same one, picked from its title.
+const GOAL_ART: Record<string, [string[], string]> = {
+  strength: [['downdog', 'plank', 'sideplank', 'chair'], 'bolt'],
+  muscle: [['plank', 'chair', 'cobra', 'sideplank'], 'bolt'],
+  legs: [['warrior', 'lunge', 'chair'], 'peaks'],
+  balance: [['tree', 'balance', 'warrior'], 'orbit'],
+  skill: [['balance', 'tree', 'sideplank'], 'spark'],
+  core: [['boat', 'plank', 'sideplank'], 'rings'],
+  conditioning: [['star', 'lunge', 'chair'], 'flame'],
+  mobility: [['fold', 'cobra', 'downdog', 'lunge'], 'wave'],
+  recovery: [['child', 'fold', 'cobra'], 'moon'],
+};
+const hash = (s: string) => [...s].reduce((a, c) => (a * 31 + c.charCodeAt(0)) >>> 0, 7);
+/** The illustration for a workout, as "figure:backdrop". With no workout it is the weights figure. */
+export function poseFor(w?: Workout): string {
+  if (!w) return 'press:plates';
+  const [figs, motif] = GOAL_ART[w.main_goal] ?? [Object.keys(POSES).slice(0, 12), 'spark'];
+  return `${figs[hash(w.title) % figs.length]}:${motif}`;
+}
+export const POSE_NAMES = Object.keys(POSES);
 export function pose(name: string, cls = 'pose') {
-  const [d, cx, cy] = POSES[name] ?? POSES.dog;
-  return `<svg class="${cls}" viewBox="0 0 120 100" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="9" stroke-linecap="round" stroke-linejoin="round">${d}</g><circle cx="${cx}" cy="${cy}" r="8.5" fill="currentColor"/></svg>`;
+  const [fig, motif] = name.split(':'), [d, cx, cy, prop] = POSES[fig] ?? POSES.downdog;
+  return `<svg class="${cls}" viewBox="0 0 200 200" aria-hidden="true"><circle class="disc" cx="100" cy="104" r="92"/>${motif ? `<g class="motif" fill="none" stroke="currentColor" stroke-width="6" stroke-linecap="round" stroke-linejoin="round">${MOTIFS[motif] ?? ''}</g>` : ''}<path class="mat" d="M14 190h172"/><g class="fig" fill="none" stroke="currentColor" stroke-width="15" stroke-linecap="round" stroke-linejoin="round"><path d="${d}"/>${prop ? `<path class="prop" d="${prop}"/>` : ''}</g><circle class="fig" cx="${cx}" cy="${cy}" r="14" fill="currentColor"/></svg>`;
 }
 /** Colour theme for a workout or a weights session. */
 export const themeOf = (w?: Workout) => (w ? ({ hard: 'hard', medium: 'medium', easy: 'easy', 'add-on': 'addon' } as const)[w.load_type] : 'weights');
