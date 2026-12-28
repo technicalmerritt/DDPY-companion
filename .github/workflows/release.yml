@@ -1,0 +1,52 @@
+# Builds a signed APK and publishes it as a GitHub release whenever main changes.
+# Obtainium on the phone watches these releases and offers each new version.
+# Needs two repository secrets: MATCOACH_KEYSTORE_B64 (the signing key, base64) and MATCOACH_KEYSTORE_PASS.
+name: Release
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency: release
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: 8.14.3
+      - name: Install the Android platform
+        run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-36" "build-tools;36.0.0" > /dev/null
+      - name: Test and build the web app
+        working-directory: web
+        run: |
+          npm ci --no-audit --no-fund
+          npm run typecheck
+          npm test
+          node build.mjs --minify
+      - name: Build the signed APK
+        working-directory: android
+        env:
+          KEYSTORE_B64: ${{ secrets.MATCOACH_KEYSTORE_B64 }}
+          MATCOACH_KEYSTORE_PASS: ${{ secrets.MATCOACH_KEYSTORE_PASS }}
+        run: |
+          test -n "$KEYSTORE_B64" || { echo "The signing key secret is missing."; exit 1; }
+          echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/matcoach.p12"
+          echo "sdk.dir=$ANDROID_HOME" > local.properties
+          MATCOACH_KEYSTORE="$RUNNER_TEMP/matcoach.p12" gradle --no-daemon -q assembleRelease \
+            -PversionCode=$((100 + GITHUB_RUN_NUMBER)) -PversionName="1.${GITHUB_RUN_NUMBER}"
+          rm -f "$RUNNER_TEMP/matcoach.p12"
+          cp app/build/outputs/apk/release/app-release.apk "$RUNNER_TEMP/mat-coach-1.${GITHUB_RUN_NUMBER}.apk"
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "v1.${GITHUB_RUN_NUMBER}" "$RUNNER_TEMP/mat-coach-1.${GITHUB_RUN_NUMBER}.apk" --title "Mat Coach 1.${GITHUB_RUN_NUMBER}" --notes "Built from ${GITHUB_SHA::7}."
