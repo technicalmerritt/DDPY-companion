@@ -1,23 +1,25 @@
 // Drawn graphics: pose figures, progress rings and small icons. All original artwork.
 import type { Workout } from '../types';
 
-// Each figure is drawn on a 200 by 200 canvas: limbs as rounded strokes, then the head.
-// [limb paths, head x, head y, extra props drawn in the accent tone]
-const POSES: Record<string, [string, number, number, string?]> = {
-  downdog: ['M38 172 72 112 104 62 168 172', 70, 138],
-  plank: ['M52 172 58 118 172 166', 40, 104],
-  sideplank: ['M60 172 70 118 176 170M70 118 84 56', 52, 100],
-  chair: ['M92 176 130 142 86 128 110 76 164 50', 104, 50],
-  cobra: ['M182 170 112 166 66 108M70 116 58 170', 56, 86],
-  warrior: ['M56 176 56 134 100 116 168 176M100 116 100 62M28 72 172 72', 100, 40],
-  lunge: ['M58 176 60 134 106 126 172 174M106 126 106 68M106 72 84 26M106 72 128 26', 106, 46],
-  tree: ['M100 180 100 110 136 132 104 148M100 110 100 68M100 72 68 50 100 16 132 50 100 72', 100, 46],
-  balance: ['M96 180 96 112 172 96M96 112 44 106 10 124', 28, 90],
-  boat: ['M164 86 104 160 62 96M70 108 126 112', 50, 74],
-  fold: ['M172 166 72 160 126 122 166 150', 142, 106],
-  child: ['M166 172 122 170 152 138C128 118 98 128 82 150L30 170', 62, 160],
-  star: ['M60 180 100 122 140 180M100 122 100 70M52 30 100 72 148 30', 100, 46, 'M22 96h16M162 96h16M30 134l14-6M170 134l-14-6'],
-  press: ['M84 180 100 124 116 180M100 124 100 70M100 74 68 58 66 24M100 74 132 58 134 24', 100, 48, 'M44 22h44M112 22h44'],
+// Figures are built from a skeleton: a head, a torso, and arms and legs with one joint each.
+// Each part is drawn as a tapered, rounded shape so the figure has real body volume.
+type P = [number, number];
+interface Figure { h: P; t: [P, P]; a: [P, P][]; l: [P, P][]; front?: boolean; prop?: string; }
+const POSES: Record<string, Figure> = {
+  downdog: { h: [66, 138], t: [[76, 112], [108, 64]], a: [[[56, 142], [40, 172]]], l: [[[140, 118], [168, 172]]] },
+  plank: { h: [38, 106], t: [[60, 120], [120, 142]], a: [[[56, 146], [54, 172]]], l: [[[148, 154], [176, 168]]] },
+  sideplank: { h: [52, 98], t: [[72, 118], [126, 144]], a: [[[66, 146], [60, 172]], [[80, 86], [86, 54]]], l: [[[152, 158], [178, 170]]] },
+  chair: { h: [106, 50], t: [[110, 80], [88, 130]], a: [[[138, 66], [164, 50]]], l: [[[130, 142], [94, 178]]] },
+  cobra: { h: [58, 84], t: [[70, 110], [114, 162]], a: [[[60, 140], [58, 170]]], l: [[[150, 168], [184, 170]]] },
+  warrior: { h: [100, 38], t: [[100, 68], [100, 118]], a: [[[64, 72], [28, 72]], [[136, 72], [172, 72]]], l: [[[58, 136], [56, 178]], [[134, 148], [168, 178]]], front: true },
+  lunge: { h: [106, 48], t: [[106, 76], [106, 128]], a: [[[94, 48], [86, 20]], [[120, 48], [128, 20]]], l: [[[62, 134], [58, 178]], [[142, 152], [174, 174]]] },
+  tree: { h: [100, 44], t: [[100, 72], [100, 114]], a: [[[70, 52], [96, 16]], [[130, 52], [104, 16]]], l: [[[100, 148], [100, 182]], [[138, 132], [106, 148]]], front: true },
+  balance: { h: [28, 90], t: [[48, 106], [96, 112]], a: [[[30, 116], [10, 126]]], l: [[[96, 146], [96, 182]], [[136, 104], [174, 96]]] },
+  boat: { h: [52, 76], t: [[64, 98], [104, 160]], a: [[[96, 106], [128, 112]]], l: [[[134, 124], [164, 88]]] },
+  fold: { h: [142, 106], t: [[124, 124], [72, 160]], a: [[[146, 138], [168, 152]]], l: [[[122, 162], [174, 166]]] },
+  child: { h: [62, 158], t: [[86, 148], [150, 142]], a: [[[56, 160], [28, 170]]], l: [[[120, 170], [168, 172]]] },
+  star: { h: [100, 44], t: [[100, 70], [100, 122]], a: [[[76, 50], [52, 28]], [[124, 50], [148, 28]]], l: [[[80, 152], [60, 182]], [[120, 152], [140, 182]]], front: true, prop: 'M22 96h16M162 96h16M30 134l14-6M170 134l-14-6' },
+  press: { h: [100, 48], t: [[100, 74], [100, 124]], a: [[[68, 60], [66, 26]], [[132, 60], [134, 26]]], l: [[[90, 154], [84, 182]], [[110, 154], [116, 182]]], front: true, prop: 'M44 22h44M112 22h44' },
 };
 // A backdrop motif for each kind of training, drawn behind the figure.
 const MOTIFS: Record<string, string> = {
@@ -51,9 +53,27 @@ export function poseFor(w?: Workout): string {
   return `${figs[hash(w.title) % figs.length]}:${motif}`;
 }
 export const POSE_NAMES = Object.keys(POSES);
+
+const f1 = (n: number) => n.toFixed(1);
+/** A limb segment: a shape that tapers from radius r1 at `a` to r2 at `b`, with rounded ends. */
+function seg(a: P, b: P, r1: number, r2: number): string {
+  const dx = b[0] - a[0], dy = b[1] - a[1], len = Math.hypot(dx, dy) || 1, nx = -dy / len, ny = dx / len;
+  return `M${f1(a[0] + nx * r1)} ${f1(a[1] + ny * r1)}A${r1} ${r1} 0 0 1 ${f1(a[0] - nx * r1)} ${f1(a[1] - ny * r1)}L${f1(b[0] - nx * r2)} ${f1(b[1] - ny * r2)}A${r2} ${r2} 0 0 1 ${f1(b[0] + nx * r2)} ${f1(b[1] + ny * r2)}Z`;
+}
+const limb = (from: P, [joint, end]: [P, P], r: [number, number, number]) => seg(from, joint, r[0], r[1]) + seg(joint, end, r[1], r[2]);
+function figure(fg: Figure): string {
+  const [s, hp] = fg.t, tw: [number, number] = fg.front ? [19, 15] : [16, 14];
+  const ARM: [number, number, number] = [8, 7, 6], LEG: [number, number, number] = [12, 10, 7.5];
+  const far = fg.front ? '' : ' far';
+  const part = (cls: string, d: string) => (d ? `<path class="${cls}" d="${d}"/>` : '');
+  // Far-side limbs first, then the body, then the near side, so the figure overlaps itself correctly.
+  return part(`leg${far}`, fg.l[1] ? limb(hp, fg.l[1], LEG) : '') + part(`skin${far}`, fg.a[1] ? limb(s, fg.a[1], ARM) : '')
+    + part('skin', seg(fg.h, s, 6, 7)) + part('leg', limb(hp, fg.l[0], LEG)) + part('top', seg(s, hp, tw[0], tw[1]))
+    + part('skin', limb(s, fg.a[0], ARM)) + `<circle class="skin" cx="${fg.h[0]}" cy="${fg.h[1]}" r="14.5"/>`;
+}
 export function pose(name: string, cls = 'pose') {
-  const [fig, motif] = name.split(':'), [d, cx, cy, prop] = POSES[fig] ?? POSES.downdog;
-  return `<svg class="${cls}" viewBox="0 0 200 200" aria-hidden="true"><circle class="disc" cx="100" cy="104" r="92"/>${motif ? `<g class="motif" fill="none" stroke="currentColor" stroke-width="6" stroke-linecap="round" stroke-linejoin="round">${MOTIFS[motif] ?? ''}</g>` : ''}<path class="mat" d="M14 190h172"/><g class="fig" fill="none" stroke="currentColor" stroke-width="15" stroke-linecap="round" stroke-linejoin="round"><path d="${d}"/>${prop ? `<path class="prop" d="${prop}"/>` : ''}</g><circle class="fig" cx="${cx}" cy="${cy}" r="14" fill="currentColor"/></svg>`;
+  const [fig, motif] = name.split(':'), fg = POSES[fig] ?? POSES.downdog;
+  return `<svg class="${cls}" viewBox="0 0 200 200" aria-hidden="true"><circle class="disc" cx="100" cy="104" r="92"/>${motif ? `<g class="motif" fill="none" stroke="currentColor" stroke-width="6" stroke-linecap="round" stroke-linejoin="round">${MOTIFS[motif] ?? ''}</g>` : ''}<path class="mat" d="M14 191h172"/><g class="fig">${figure(fg)}</g>${fg.prop ? `<path class="prop" fill="none" stroke-linecap="round" d="${fg.prop}"/>` : ''}</svg>`;
 }
 /** Colour theme for a workout or a weights session. */
 export const themeOf = (w?: Workout) => (w ? ({ hard: 'hard', medium: 'medium', easy: 'easy', 'add-on': 'addon' } as const)[w.load_type] : 'weights');
