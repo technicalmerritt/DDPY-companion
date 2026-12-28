@@ -54,8 +54,9 @@ test('keeps the run visible and counts good weeks', async () => {
   assert.match(await text(p, '.ring.flame'), /78\s*days in a row/);   // earlier days are taken on trust
   await p.click('[data-a=done]'); await p.click('[data-a=eff][data-v="5"]');
   assert.match(await text(p, '.ring.flame'), /79\s*days in a row/);
-  for (const k of ['protein', 'food_logged', 'walk', 'bedtime']) await p.click(`[data-a=sc][data-v=${k}]`);
+  for (const k of ['protein', 'food_logged', 'walk', 'bedtime']) { await p.click(`[data-a=sc][data-v=${k}]`); await p.click('[data-a=sctick]'); }
   assert.match(await text(p, '.rings'), /5\s*of 35 this week/);
+  assert.equal(await p.locator('.score [aria-pressed=true]').count(), 5);
 });
 
 test('swaps, short on time and not feeling great never change the plan silently', async () => {
@@ -180,6 +181,81 @@ test('before the plan starts, anything logged still counts', async () => {
   await p.click('[data-a=logother]'); await p.fill('#pq', 'fitmas'); await p.click('#plist .row');
   await p.click('[data-a=eff][data-v="3"]');
   assert.match(await text(p, '.saved'), /DDPY Stretch: Fitmas Mix/);
+});
+
+test('protein and the walk are counted, not just ticked', async () => {
+  const p = await fresh(); await start(p);
+  await p.click('[data-a=sc][data-v=protein]');
+  assert.match(await text(p, 'dialog'), /0\s*of 190 g[\s\S]*190 g to go/);
+  for (const g of [50, 50, 50, 40]) await p.click(`[data-a=padd][data-v="${g}"]`);
+  assert.match(await text(p, 'dialog'), /Target reached/);
+  await p.click('[data-a=close]');
+  assert.match(await text(p, '.score [data-v=protein]'), /190 of 190 g/);
+  assert.equal(await p.getAttribute('.score [data-v=protein]', 'aria-pressed'), 'true');
+  await p.click('[data-a=sc][data-v=walk]'); await p.click('[data-a=walkadd][data-v="10"]');
+  assert.equal(await p.getAttribute('.score [data-v=walk]', 'aria-pressed'), 'false');
+  await p.click('[data-a=walkadd][data-v="10"]'); await p.click('[data-a=close]');
+  assert.match(await text(p, '.score [data-v=walk]'), /20 of 20 min/);
+  assert.equal(await p.getAttribute('.score [data-v=walk]', 'aria-pressed'), 'true');
+});
+
+test('plans the day around work, with a pre-workout snack and no fasting', async () => {
+  const p = await fresh(); await start(p);
+  assert.match(await text(p, '.nextup'), /Plan your day around the shop/);
+  await p.click('[data-a=daysetup]');
+  await p.fill('#ds-wake', '06:30'); await p.click('dialog .go');
+  await p.click('[data-a=dayplan]');
+  const day = await text(p, 'dialog');
+  // Wednesday: Strength Builder 2.0, 43 minutes, after a 9 to 5 day with 15 minutes of travel.
+  assert.match(day, /06:30\s*Up[\s\S]*07:15\s*Breakfast[\s\S]*09:00\s*Shop opens[\s\S]*12:30\s*Lunch[\s\S]*14:15\s*Last caffeine[\s\S]*16:20\s*Pre-workout snack[\s\S]*17:35\s*Strength Builder 2\.0[\s\S]*18:53\s*Dinner[\s\S]*19:33\s*20-minute walk[\s\S]*21:30\s*Wind down[\s\S]*22:15\s*Lights out/);
+  assert.doesNotMatch(day, /fast(ed|ing)/i);
+});
+
+test('sleep coach: bedtime from wake time, a short night offers an easier day but changes nothing', async () => {
+  const p = await fresh(); await start(p);
+  await p.click('[data-a=sc][data-v=bedtime]'); await p.click('dialog [data-a=daysetup]'); await p.click('dialog .go');
+  await p.click('[data-a=sc][data-v=bedtime]');
+  assert.match(await text(p, '.tonight'), /Last caffeine\s*14:15[\s\S]*Wind down\s*21:30[\s\S]*Lights out\s*22:15[\s\S]*Up at\s*06:30/);
+  assert.match(await text(p, 'dialog'), /Tomorrow is sorted: Core Fusion/);
+  await p.click('[data-a=nightedit]'); await p.fill('#nt-bed', '01:10'); await p.fill('#nt-wake', '06:30'); await p.click('dialog .go');
+  assert.match(await text(p, '.advice2'), /Short night: 5 h 20 min[\s\S]*Your plan stays as it is/);
+  await p.click('[data-a=sleepeasy]');
+  assert.match(await text(p, 'dialog'), /Take it gently/);
+  await p.click('[data-a=close]');
+  assert.match(await text(p, '.hero h1'), /Strength Builder 2\.0/);       // nothing was swapped for him
+  assert.match(await text(p, '.sleepcard'), /Short night/);
+});
+
+test('imports sleep and food from the watch, keeping one source and dropping impossible values', async () => {
+  const p = await fresh(); await start(p);
+  await p.click('[data-a=daysetup]'); await p.click('dialog .go');
+  const at = (d, h, m) => new Date(2027, 0, d, h, m).getTime();
+  // Driven through the same path the Android bridge uses.
+  await p.evaluate(([a, b, c, d]) => { window.MatCoachTest.applySync({ sleep: [
+    { start: a, end: b, deep: 80, rem: 95, awake: 20, asleep: 450, app: 'Garmin Connect' },
+    { start: a, end: b, deep: 0, rem: 0, awake: 0, asleep: 500, app: 'Another app' },
+    { start: c, end: d, deep: 0, rem: 0, awake: 0, asleep: 25, app: 'Garmin Connect' },
+  ], days: [{ date: '2027-01-06', protein: 142.4, kcal: 1850, steps: 6200 }, { date: '2027-01-05', protein: 90, kcal: 12000, steps: 4000 }] }); }, [at(5, 22, 20), at(6, 6, 10), at(6, 13, 0), at(6, 13, 25)]);
+  await p.reload();
+  assert.match(await text(p, '.sleepcard'), /Good night: 7 h 30 min/);
+  assert.match(await text(p, '.score [data-v=protein]'), /142 of 190 g/);
+  assert.equal(await p.getAttribute('.score [data-v=food_logged]', 'aria-pressed'), 'true');
+  assert.match(await text(p, '.score [data-v=food_logged]'), /1,850 kcal logged/);
+  await p.click('[data-a=sc][data-v=bedtime]');
+  assert.match(await text(p, 'dialog'), /1 h 20 min deep, 1 h 35 min REM[\s\S]*22:20 to 06:10, from Garmin Connect/);
+  await p.click('[data-a=close]'); await p.click('[data-a=day][data-v="2027-01-05"]');
+  assert.equal(await p.getAttribute('.score [data-v=food_logged]', 'aria-pressed'), 'false'); // 12,000 kcal is rejected
+  assert.equal(await p.getAttribute('.score [data-v=bedtime]', 'aria-pressed'), 'true');      // in bed 22:20, by 22:45
+});
+
+test('records heart rate against a timed session', async () => {
+  const p = await fresh(); await start(p);
+  await p.evaluate(() => window.__matcoachEv('hr.state', JSON.stringify({ state: 'on', name: 'Forerunner' })));
+  await p.click('[data-a=start]'); await p.click('[data-a=close]');
+  await p.evaluate(() => { const t = Date.now; let k = 0; for (const b of [100, 110, 120, 130, 140, 150, 300]) { const at = t() + (k += 6000); Date.now = () => at; window.__matcoachEv('hr.bpm', String(b)); } Date.now = t; });
+  await p.click('.timerbar [data-a=finish]'); await p.click('[data-a=eff][data-v="6"]');
+  await p.click('[data-a=details]');
+  assert.equal(await p.inputValue('#dt-avg_hr'), '125');                                   // 300 bpm is dropped
 });
 
 test('weight is never pre-filled, and takes kg or stone and pounds', async () => {

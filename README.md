@@ -10,7 +10,11 @@ Mat Coach decides what to do, why, and what next. It is not affiliated with DDP 
 - Today screen: start, done, swap, short on time, not feeling great, scorecard and streaks
 - Weights log with last session's numbers filled in, a rest timer and next-step advice
 - Encrypted backups, restore, and exports of everything as JSON and CSV
-- A read-only Health Connect check, to see which apps provide which data
+- Today's five as working tools: protein counter, walk timer, food diary status
+- A timed day plan built around working hours: meals, pre-workout snack, training, walk and bedtime
+- Sleep coach: bedtime from wake time, wind-down routine, seven-night trend
+- Health Connect import of sleep, food and steps (read only)
+- Live Bluetooth heart rate, recorded per session and repeated to a second device (experimental)
 
 ## How it is built
 

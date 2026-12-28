@@ -30,5 +30,14 @@ CREATE TABLE scorecard_day(
   date TEXT PRIMARY KEY, yoga INTEGER NOT NULL DEFAULT 0, protein INTEGER NOT NULL DEFAULT 0,
   food_logged INTEGER NOT NULL DEFAULT 0, walk INTEGER NOT NULL DEFAULT 0, bedtime INTEGER NOT NULL DEFAULT 0);
 `,
+  `
+CREATE TABLE protein_entry(id INTEGER PRIMARY KEY, date TEXT NOT NULL, grams INTEGER NOT NULL, created_at TEXT NOT NULL);
+CREATE TABLE walk(id INTEGER PRIMARY KEY, date TEXT NOT NULL, minutes INTEGER NOT NULL, created_at TEXT NOT NULL);
+-- One row per night, keyed by the morning you woke up. bed and wake are local times, YYYY-MM-DDTHH:MM.
+CREATE TABLE sleep_night(date TEXT PRIMARY KEY, bed TEXT, wake TEXT, minutes INTEGER, deep_min INTEGER, rem_min INTEGER, awake_min INTEGER, source TEXT NOT NULL DEFAULT 'manual');
+-- Daily totals read from Health Connect.
+CREATE TABLE health_day(date TEXT PRIMARY KEY, protein_g REAL, kcal REAL, steps INTEGER);
+CREATE TABLE hr_track(session_id INTEGER PRIMARY KEY, max_hr INTEGER, samples TEXT NOT NULL);
+`,
 ];
-export const TABLES = ['meta', 'workout_catalogue', 'plan', 'plan_phase', 'plan_slot', 'session', 'lift_set', 'body', 'scorecard_day'];
+export const TABLES = ['meta', 'workout_catalogue', 'plan', 'plan_phase', 'plan_slot', 'session', 'lift_set', 'body', 'scorecard_day', 'protein_entry', 'walk', 'sleep_night', 'health_day', 'hr_track'];

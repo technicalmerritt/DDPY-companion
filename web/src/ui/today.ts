@@ -9,13 +9,14 @@ import { streak, goodWeeks, GOOD_WEEK } from '../logic/streaks';
 import { ROUTINES } from '../logic/weights';
 import { openDdpy, copy, isNative, prefGet } from '../native';
 import type { Workout } from '../types';
+import { tiles, dayCard, sleepCard, sleepSaysEasy } from './daily';
+import { hrChip, takeHr, dropHr, onRelayStart } from './heart';
 
 interface Timer { slotId: number | null; wid: number | null; title: string; date: string; start: number; }
 const timer = () => R.meta<Timer | null>('timer', null);
 let pend: { slotId: number | null; wid: number | null; title: string; dur: number | null; date: string } | null = null;
 let swapSlot = 0;
 
-const SCORE_LABEL: Record<R.ScoreKey, string> = { yoga: 'Yoga', protein: 'Protein', food_logged: 'Food logged', walk: '20 min walk', bedtime: 'Bedtime' };
 
 function heroItem(it: Item, multi: boolean, canLog: boolean) {
   if (it.kind === 'weights')
@@ -72,13 +73,16 @@ ${!canLog ? `<p class="note2">Planned for ${fmt(d)}. You can swap it now and log
 
   return `${strip}
 ${tm ? `<div class="timerbar"><div class="grow"><small>Timer running</small><b>${esc(tm.title)}</b></div><span class="clk" data-clock="${tm.start}">00:00</span><button data-a="finish">Finished</button></div>` : ''}
+${d === t ? hrChip() : ''}
 ${hero}
 <section>
+${d >= t ? dayCard(d) : ''}
 ${also}
 ${items.length && canLog ? '<button class="ghost wide" data-a="logother">Log another workout</button>' : ''}
 ${pain ? `<div class="card"><b>You logged pain${pain.pain_area ? ` in your ${esc(pain.pain_area)}` : ''} on ${fmt(pain.date, { weekday: 'long' })}.</b><p>A gentle session is ready if you want it. Difficulty stays where it is for that area this week.</p>${pending.length ? `<button data-a="ill" data-v="${pending[0].slot.id}">See gentle options</button>` : ''}</div>` : ''}
 <h2>${d === t ? "Today's five" : 'Five for the day'} <small>${ticksN} of 5</small></h2>
-<div class="score">${R.SCORE_KEYS.map(k => `<button data-a="sc" data-v="${k}" aria-pressed="${sc[k]}"${!canLog ? ' disabled' : ''}>${icon(k)}<span>${SCORE_LABEL[k]}</span></button>`).join('')}</div>
+${tiles(d, canLog)}
+${d === t ? sleepCard() : ''}
 <h2>Your run</h2>
 <div class="rings">
 <div class="ring flame" role="img" aria-label="${run} days in a row">${icon('flame', 'big')}<b>${run}</b><span>day${run === 1 ? '' : 's'} in a row</span></div>
@@ -107,7 +111,9 @@ actions.logpick = v => { const w = R.W(Number(v))!; pend = { slotId: null, wid: 
 actions.eff = v => {
   if (!pend) return;
   const p = pend; pend = null;
-  R.logSession({ date: p.date, catalogue_id: p.wid, title: p.title, slot_id: p.slotId, duration_s: p.dur, effort: Number(v) });
+  const sid = R.logSession({ date: p.date, catalogue_id: p.wid, title: p.title, slot_id: p.slotId, duration_s: p.dur, effort: Number(v) });
+  const hr = p.dur !== null ? takeHr() : null;
+  if (hr) R.saveHr(sid, hr.avg, hr.max, hr.samples);
   const tm = timer();
   if (tm && tm.wid === p.wid) R.setMeta('timer', null);
   closeSheet(); render(); toast(`Saved. ${p.title} done.`);
@@ -150,6 +156,7 @@ forms.details = f => {
 // ---- timer ----
 actions.start = v => {
   const b = begin(v);
+  dropHr();
   R.setMeta('timer', { ...b, start: now().getTime() } satisfies Timer);
   void copy(b.title);
   const opened = openDdpy();
@@ -157,7 +164,7 @@ actions.start = v => {
 };
 function timerSheet(opened: boolean) {
   const tm = timer(); if (!tm) return;
-  sheet(`<p class="dim center">Timer running</p><h2 class="center">${esc(tm.title)}</h2><p class="clock" data-clock="${tm.start}">00:00</p>
+  sheet(`<p class="dim center">Timer running</p><h2 class="center">${esc(tm.title)}</h2><p class="clock" data-clock="${tm.start}">00:00</p>${hrChip()}
 <p class="dim center">${isNative() ? (opened ? 'The title is copied, ready to paste into the DDPY search.' : 'Could not find the DDPY app on this phone. The title is copied: open DDPY yourself.') : 'The title is copied. Open DDPY and find this workout.'}</p>
 <div class="acts"><button data-a="copy" data-v="${esc(tm.title)}">Copy title</button>${isNative() ? '<button data-a="ddpy">Open DDPY</button>' : ''}</div>
 <button class="go wide" data-a="finish">Finished</button><button class="ghost wide" data-a="canceltimer">Cancel timer</button>`, { close: 'Hide' });
@@ -169,7 +176,7 @@ actions.finish = () => {
   pend = { slotId: tm.slotId, wid: tm.wid, title: tm.title, date: tm.date, dur: Math.round((now().getTime() - tm.start) / 1000) };
   askEffort();
 };
-actions.canceltimer = () => { R.setMeta('timer', null); closeSheet(); render(); };
+actions.canceltimer = () => { dropHr(); R.setMeta('timer', null); closeSheet(); render(); };
 
 // ---- swaps ----
 actions.swap = v => {
@@ -201,6 +208,12 @@ actions.unswap = () => { R.setSwap(swapSlot, null); closeSheet(); render(); };
 
 actions.day = v => { S.date = v; render(); };
 actions.week = v => { S.date = addDays(S.date, Number(v)); render(); };
-actions.sc = v => { R.toggleScore(S.date, v as R.ScoreKey); render(); };
+void sleepSaysEasy;
 actions.weights = (v, el) => { S.wt = { date: el.dataset.d || S.date, routine: v, open: null }; S.tab = 'weights'; render(true); };
 export { ROUTINES };
+
+// When the iPad starts listening for heart rate, offer to time today's session.
+onRelayStart(() => {
+  const it = dayModel(today()).items.find(i => i.kind === 'ddpy' && !i.done);
+  if (it) sheet(`<h2>Starting ${esc(it.title)}?</h2><p>Your iPad has just connected for heart rate. Start the timer and Mat Coach records this session too.</p><button class="go wide" data-a="start" data-v="${it.slot.id}">Start ${esc(it.title)}</button>`, { close: 'Not yet' });
+});

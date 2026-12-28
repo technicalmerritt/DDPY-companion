@@ -4,6 +4,9 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
+import android.Manifest
+import android.content.pm.PackageManager
+import android.view.WindowManager
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -61,8 +64,34 @@ class MainActivity : ComponentActivity() {
         prefs.edit().putString("tree", uri.toString()).apply()
         answer(pendingId, true, DocumentFile.fromTreeUri(this, uri)?.name ?: "your folder")
     }
+    private var pendingHealth = "check"
     private val healthPermissions = registerForActivityResult(PermissionController.createRequestPermissionResultContract()) {
-        runHealthCheck(pendingId)
+        if (pendingHealth == "sync") runHealthSync(pendingId) else runHealthCheck(pendingId)
+    }
+
+    // ---- Bluetooth heart rate ----
+    private val heart by lazy { HeartRate(this) { type, data -> event(type, data) } }
+    private var afterBluetooth: (() -> Unit)? = null
+    private val bluetoothPermissions = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { result ->
+        val run = afterBluetooth; afterBluetooth = null
+        if (result.values.all { it }) run?.invoke()
+        else event("hr.state", JSONObject().put("state", "off").put("error", "Mat Coach needs the Nearby devices permission to reach your watch. Allow it in the phone's app settings.").toString())
+    }
+    private fun withBluetooth(action: () -> Unit) {
+        if (Build.VERSION.SDK_INT < 31) return event("hr.state", JSONObject().put("state", "off").put("error", "Live heart rate needs Android 12 or newer.").toString())
+        val needed = arrayOf(Manifest.permission.BLUETOOTH_SCAN, Manifest.permission.BLUETOOTH_CONNECT, Manifest.permission.BLUETOOTH_ADVERTISE)
+        if (needed.all { checkSelfPermission(it) == PackageManager.PERMISSION_GRANTED }) {
+            window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+            runCatching(action).onFailure { event("hr.state", JSONObject().put("state", "off").put("error", it.message ?: "Bluetooth failed.").toString()) }
+        } else { afterBluetooth = { withBluetooth(action) }; bluetoothPermissions.launch(needed) }
+    }
+    /** Pushes an event to the web code. */
+    private fun event(type: String, data: String) {
+        web.post { web.evaluateJavascript("window.__matcoachEv&&window.__matcoachEv(${JSONObject.quote(type)},${JSONObject.quote(data)})", null) }
+    }
+    override fun onDestroy() {
+        if (Build.VERSION.SDK_INT >= 31 && checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT) == PackageManager.PERMISSION_GRANTED) runCatching { heart.stop() }
+        super.onDestroy()
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -133,6 +162,26 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    private fun runHealthSync(id: Int) {
+        lifecycleScope.launch {
+            val result = runCatching { HealthCheck.sync(this@MainActivity) }
+            answer(id, result.isSuccess, result.getOrElse { it.message ?: "Health Connect could not be read." })
+        }
+    }
+
+    /** Opens the first installed app whose name or package contains `query`. */
+    private fun launchApp(query: String): Boolean {
+        return try {
+            val launchers = packageManager.queryIntentActivities(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER), 0)
+            val hit = launchers.firstOrNull {
+                val pkg = it.activityInfo.packageName
+                pkg != packageName && (pkg.contains(query, true) || it.loadLabel(packageManager).toString().contains(query, true))
+            } ?: return false
+            startActivity(packageManager.getLaunchIntentForPackage(hit.activityInfo.packageName) ?: return false)
+            true
+        } catch (e: Exception) { false }
+    }
+
     inner class Bridge {
         @JavascriptInterface fun version(): String = BuildConfig.VERSION_NAME
 
@@ -187,19 +236,8 @@ class MainActivity : ComponentActivity() {
         }
 
         // ---- other apps ----
-        /** Opens the first installed app whose name or package contains "ddp". */
-        @JavascriptInterface fun openDdpy(): Boolean {
-            return try {
-                val launchers = packageManager.queryIntentActivities(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER), 0)
-                val hit = launchers.firstOrNull {
-                    val pkg = it.activityInfo.packageName
-                    pkg != packageName && (pkg.contains("ddp", true) || it.loadLabel(packageManager).toString().contains("ddp", true))
-                } ?: return false
-                val intent = packageManager.getLaunchIntentForPackage(hit.activityInfo.packageName) ?: return false
-                startActivity(intent)
-                true
-            } catch (e: Exception) { false }
-        }
+        @JavascriptInterface fun openDdpy(): Boolean = launchApp("ddp")
+        @JavascriptInterface fun openApp(query: String): Boolean = query.length >= 3 && launchApp(query)
         @JavascriptInterface fun copy(text: String) {
             (getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(ClipData.newPlainText("Workout", text))
         }
@@ -208,9 +246,34 @@ class MainActivity : ComponentActivity() {
             if (Build.VERSION.SDK_INT >= 26) v.vibrate(VibrationEffect.createOneShot(ms.toLong(), VibrationEffect.DEFAULT_AMPLITUDE))
         }
 
+        // ---- heart rate ----
+        @JavascriptInterface fun hrScan() = runOnUiThread { withBluetooth { heart.scan() } }
+        @JavascriptInterface fun hrConnect(address: String) = runOnUiThread { withBluetooth { heart.connect(address) } }
+        @JavascriptInterface fun hrRelay(on: Boolean) = runOnUiThread { withBluetooth { heart.relay(on) } }
+        @JavascriptInterface fun hrStop() = runOnUiThread {
+            window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+            withBluetooth { heart.stop() }
+            window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        }
+
         // ---- Health Connect ----
+        /** Reads sleep, food and steps. With prompt "1" it asks for permission when none has been given. */
+        @JavascriptInterface fun healthSync(id: Int, prompt: String) {
+            runOnUiThread {
+                if (HealthConnectClient.getSdkStatus(this@MainActivity) != HealthConnectClient.SDK_AVAILABLE) return@runOnUiThread answer(id, false, "Health Connect is not available on this phone.")
+                lifecycleScope.launch {
+                    val granted = runCatching { HealthConnectClient.getOrCreate(this@MainActivity).permissionController.getGrantedPermissions() }.getOrDefault(emptySet())
+                    when {
+                        granted.any { it in HealthCheck.PERMISSIONS } -> runHealthSync(id)
+                        prompt == "1" -> { pendingId = id; pendingHealth = "sync"; runCatching { healthPermissions.launch(HealthCheck.PERMISSIONS) }.onFailure { answer(id, false, "Could not open the Health Connect permission screen.") } }
+                        else -> answer(id, false, "Health Connect permission has not been given.")
+                    }
+                }
+            }
+        }
         @JavascriptInterface fun healthCheck(id: Int) {
             pendingId = id
+            pendingHealth = "check"
             runOnUiThread {
                 when (HealthConnectClient.getSdkStatus(this@MainActivity)) {
                     HealthConnectClient.SDK_AVAILABLE -> lifecycleScope.launch {

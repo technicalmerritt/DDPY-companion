@@ -64,3 +64,20 @@ export async function copy(text: string): Promise<boolean> {
 export const vibrate = (ms: number) => { try { N() ? N().vibrate(ms) : navigator.vibrate?.(ms); } catch { /* not supported */ } };
 export const healthCheck = async (): Promise<{ ok: boolean; data: string }> => N() ? call('healthCheck') : { ok: false, data: 'Health Connect only works in the Android app.' };
 export const appVersion = (): string => N()?.version?.() ?? 'browser';
+
+/** Opens the first installed app whose name contains `q`. */
+export const openApp = (q: string): boolean => !!N()?.openApp?.(q);
+/** Reads the last 14 days of sleep, food and steps from Health Connect. With `prompt`, asks for permission if needed. */
+export const healthSync = async (prompt: boolean): Promise<{ ok: boolean; data: string }> =>
+  N()?.healthSync ? call('healthSync', prompt ? '1' : '0') : { ok: false, data: 'Health Connect only works in the Android app.' };
+
+// Events pushed from the Android side (heart rate, Bluetooth state).
+type Listener = (data: string) => void;
+const listeners: Record<string, Listener[]> = {};
+export const on = (type: string, f: Listener) => { (listeners[type] ??= []).push(f); };
+(globalThis as any).__matcoachEv = (type: string, data: string) => { listeners[type]?.forEach(f => f(data)); };
+export const hrSupported = () => !!N()?.hrScan;
+export const hrScan = () => { N()?.hrScan(); };
+export const hrConnect = (address: string) => { N()?.hrConnect(address); };
+export const hrStop = () => { N()?.hrStop(); };
+export const hrRelay = (onOff: boolean) => { N()?.hrRelay(onOff); };

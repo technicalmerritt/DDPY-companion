@@ -2,7 +2,10 @@ import { openDb } from './db';
 import { store } from './native';
 import { seed, isSeeded } from './seed';
 import { setNow } from './dates';
-import { meta } from './repo';
+import { meta, setMeta } from './repo';
+import profile from './data/profile.json';
+import { sync, applySync } from './ui/daily';
+import { isNative } from './native';
 import { S, boot, render } from './ui/core';
 import './ui/today'; import './ui/library'; import './ui/plan'; import './ui/weights';
 import { onboarding } from './ui/more';
@@ -19,8 +22,12 @@ async function main() {
     document.getElementById('app')!.innerHTML = `<section><h1>Mat Coach could not open its data</h1><p>${String((e as Error).message ?? e).replace(/</g, '&lt;')}</p><p>Nothing has been changed. Close the app and open it again. If this keeps happening, restore your latest backup.</p></section>`;
     return;
   }
+  if (meta<number | null>('protein_target', null) === null) setMeta('protein_target', profile.protein_target);
   S.date = today();
+  if (pin) (window as any).MatCoachTest = { applySync };            // test hook, only with the pinned clock
   boot(); render();
   if (!meta('onboarded', false)) onboarding();
+  // Once Health Connect has been synced by hand, refresh quietly on each open.
+  if (isNative() && meta<string | null>('hc_synced', null)) void sync(false).then(() => render());
 }
 void main();

@@ -2,6 +2,8 @@
 import { all, one, run, tx, lastId } from './db';
 import type { Workout, Slot, Session, LiftSet } from './types';
 import { now, today, addDays, diff } from './dates';
+import { onTime, type Prefs, type Night } from './logic/sleep';
+import type { DayPrefs } from './logic/dayplan';
 
 let cache: Workout[] | null = null;
 export const workouts = () => (cache ??= all<Workout>('SELECT * FROM workout_catalogue ORDER BY id'));
@@ -128,11 +130,21 @@ export const deleteSet = (id: number) => run('DELETE FROM lift_set WHERE id=?', 
 // ---- scorecard, streaks, body ----
 export const SCORE_KEYS = ['yoga', 'protein', 'food_logged', 'walk', 'bedtime'] as const;
 export type ScoreKey = typeof SCORE_KEYS[number];
+/** A tick is earned by the data where there is any, or set by hand. */
 export function score(d: string): Record<ScoreKey, boolean> {
   const r = one<any>('SELECT * FROM scorecard_day WHERE date=?', [d]) ?? {};
   const yoga = !!r.yoga || !!one('SELECT 1 FROM session WHERE date=? LIMIT 1', [d]);
-  return { yoga, protein: !!r.protein, food_logged: !!r.food_logged, walk: !!r.walk, bedtime: !!r.bedtime };
+  const p = sleepPrefs(), bed = night(addDays(d, 1))?.bed;
+  return {
+    yoga,
+    protein: !!r.protein || proteinTotal(d).g >= proteinTarget(),
+    food_logged: !!r.food_logged || (healthDay(d)?.kcal ?? 0) > 0,
+    walk: !!r.walk || walkMinutes(d) >= WALK_GOAL,
+    bedtime: !!r.bedtime || (!!p && !!bed && onTime(d, bed, p)),
+  };
 }
+/** True when the tick was set by hand, not earned by data. */
+export const manualTick = (d: string, k: ScoreKey) => !!one<any>('SELECT * FROM scorecard_day WHERE date=?', [d])?.[k];
 export function toggleScore(d: string, k: ScoreKey) {
   const cur = one<any>('SELECT * FROM scorecard_day WHERE date=?', [d]);
   tx(() => {
@@ -150,3 +162,41 @@ export const bodies = (n = 8) => all<Body>('SELECT * FROM body ORDER BY date DES
 export const saveBody = (b: Body) =>
   run('INSERT INTO body(date,weight_kg,waist_cm) VALUES(?,?,?) ON CONFLICT(date) DO UPDATE SET weight_kg=COALESCE(excluded.weight_kg,weight_kg), waist_cm=COALESCE(excluded.waist_cm,waist_cm)', [b.date, b.weight_kg, b.waist_cm]);
 export const deleteBody = (d: string) => run('DELETE FROM body WHERE date=?', [d]);
+
+// ---- daily habits: protein, walking, sleep ----
+export const WALK_GOAL = 20;
+export const proteinTarget = () => meta('protein_target', 120);
+export interface HealthDay { date: string; protein_g: number | null; kcal: number | null; steps: number | null; }
+export const healthDay = (d: string) => one<HealthDay>('SELECT * FROM health_day WHERE date=?', [d]);
+export const saveHealthDay = (h: HealthDay) =>
+  run('INSERT INTO health_day(date,protein_g,kcal,steps) VALUES(?,?,?,?) ON CONFLICT(date) DO UPDATE SET protein_g=excluded.protein_g, kcal=excluded.kcal, steps=excluded.steps', [h.date, h.protein_g, h.kcal, h.steps]);
+export const proteinEntries = (d: string) => all<{ id: number; grams: number }>('SELECT id, grams FROM protein_entry WHERE date=? ORDER BY id', [d]);
+/** One source per measurement: food read from Health Connect wins over grams added by hand. */
+export function proteinTotal(d: string): { g: number; imported: boolean } {
+  const h = healthDay(d);
+  if (h?.protein_g) return { g: Math.round(h.protein_g), imported: true };
+  return { g: proteinEntries(d).reduce((a, e) => a + e.grams, 0), imported: false };
+}
+export const addProtein = (d: string, grams: number) => run('INSERT INTO protein_entry(date,grams,created_at) VALUES(?,?,?)', [d, grams, now().toISOString()]);
+export const deleteProtein = (id: number) => run('DELETE FROM protein_entry WHERE id=?', [id]);
+export const walkMinutes = (d: string) => one<{ m: number }>('SELECT COALESCE(SUM(minutes),0) m FROM walk WHERE date=?', [d])!.m;
+export const addWalk = (d: string, minutes: number) => run('INSERT INTO walk(date,minutes,created_at) VALUES(?,?,?)', [d, minutes, now().toISOString()]);
+export const clearWalks = (d: string) => run('DELETE FROM walk WHERE date=?', [d]);
+
+export const dayPrefs = () => meta<DayPrefs | null>('day_prefs', null);
+export const sleepPrefs = (): Prefs | null => dayPrefs();
+export const night = (d: string) => one<Night>('SELECT * FROM sleep_night WHERE date=?', [d]);
+/** The `n` nights ending on the morning of `to`, oldest first, with gaps left out. */
+export const nights = (to: string, n = 7) => all<Night>('SELECT * FROM sleep_night WHERE date>? AND date<=? ORDER BY date', [addDays(to, -n), to]);
+export function saveNight(n: Partial<Night> & { date: string }) {
+  const cur = night(n.date), m = { bed: null, wake: null, minutes: null, deep_min: null, rem_min: null, awake_min: null, source: 'manual', ...cur, ...n };
+  if (m.bed && m.wake && n.minutes === undefined && m.source === 'manual') m.minutes = Math.round((new Date(m.wake).getTime() - new Date(m.bed).getTime()) / 60000);
+  run('INSERT OR REPLACE INTO sleep_night(date,bed,wake,minutes,deep_min,rem_min,awake_min,source) VALUES(?,?,?,?,?,?,?,?)', [m.date, m.bed, m.wake, m.minutes, m.deep_min, m.rem_min, m.awake_min, m.source]);
+}
+export const deleteNight = (d: string) => run('DELETE FROM sleep_night WHERE date=?', [d]);
+
+export const saveHr = (sessionId: number, avg: number, max: number, samples: number[][]) => tx(() => {
+  run('UPDATE session SET avg_hr=? WHERE id=?', [avg, sessionId]);
+  run('INSERT OR REPLACE INTO hr_track(session_id,max_hr,samples) VALUES(?,?,?)', [sessionId, max, JSON.stringify(samples)]);
+});
+export const hrTrack = (sessionId: number) => one<{ max_hr: number; samples: string }>('SELECT * FROM hr_track WHERE session_id=?', [sessionId]);
