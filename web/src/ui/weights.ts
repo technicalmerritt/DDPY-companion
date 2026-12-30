@@ -33,7 +33,7 @@ views.weights = () => {
   const open = S.wt!.open ?? Math.max(0, counts.findIndex((c, i) => c < targets[i]));
   const total = targets.reduce((a, b) => a + b, 0), doneN = Math.min(total, counts.reduce((a, c, i) => a + Math.min(c, targets[i]), 0));
   return `<header class="top"><button class="ghost small" data-a="tab" data-v="today">${icon('back')} Back</button><span class="pill">${fmt(date, { weekday: 'short', day: 'numeric', month: 'short' })}</span></header>
-<div class="hero weights slim"><h1>${esc(r.name)}</h1><p class="why">${esc(r.why)}${n !== null && n < 14 && routine !== 'T' ? ' Two sets of each for your first two weeks.' : ''}</p>${pose('press')}
+<div class="hero weights slim"><h1>${esc(r.name)}</h1><p class="why">${esc(r.why)}${n !== null && n < 14 && routine !== 'T' ? ' Two sets of each for your first two weeks.' : ''}</p>${pose('weights')}
 <div class="bar light" role="img" aria-label="${doneN} of ${total} sets done"><i style="width:${(doneN / total * 100).toFixed(0)}%"></i></div><p class="lab">${doneN} of ${total} sets done</p></div>
 <div id="rest" class="rest" hidden><div class="grow"><small>Rest</small><b id="restclk">0:00</b></div>${[60, 90, 120].map(s => `<button data-a="restlen" data-v="${s}" aria-pressed="${restLen() === s}">${s}s</button>`).join('')}<button data-a="restskip">Skip</button></div>
 <section>${r.items.map((item, i) => {

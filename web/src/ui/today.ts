@@ -43,7 +43,7 @@ views.today = () => {
   let hero: string;
   if (!items.length) {
     const before = pl && d < pl.start_date;
-    hero = `<div class="hero free"><p class="pills"><span>${fmt(d)}</span></p><h1>${before ? `Your plan starts ${fmt(pl!.start_date)}` : 'Nothing planned'}</h1><p class="why">${before ? `${diff(pl!.start_date, t) > 0 ? `${diff(pl!.start_date, t)} days to go. ` : ''}Anything you log before then still counts towards your run.` : 'Log anything you do and it counts in full.'}</p>${pose('tree')}${canLog ? '<button class="go wide" data-a="logother">Log a workout</button>' : ''}</div>`;
+    hero = `<div class="hero free"><p class="pills"><span>${fmt(d)}</span></p><h1>${before ? `Your plan starts ${fmt(pl!.start_date)}` : 'Nothing planned'}</h1><p class="why">${before ? `${diff(pl!.start_date, t) > 0 ? `${diff(pl!.start_date, t)} days to go. ` : ''}Anything you log before then still counts towards your run.` : 'Log anything you do and it counts in full.'}</p>${pose('balance')}${canLog ? '<button class="go wide" data-a="logother">Log a workout</button>' : ''}</div>`;
   } else {
     const meta = [n !== null ? `Day ${n + 1} of ${diff(pl!.end_date, pl!.start_date) + 1}` : '', R.phaseOn(d)?.name ?? '', d === t ? '' : fmt(d, { weekday: 'short', day: 'numeric', month: 'short' })].filter(Boolean);
     const facts = ddpy.length === 1 && items.length === 1 ? [`${ddpy[0].w!.minutes} min`, LOAD_NAME[ddpy[0].w!.load_type], levelText(ddpy[0].w!)] : [];
@@ -52,7 +52,7 @@ views.today = () => {
     const alt = items.find(i => i.slot.alt_catalogue_id && !i.swapped && !i.done);
     const hurt = ddpy.filter(i => !i.done).flatMap(i => r.injuries.filter(a => hitsArea(i.w!, a)).map(a => `${i.title} works your ${a}, which you marked as an injury. Swap if you need to.`));
     hero = `<div class="hero ${theme}"><p class="pills">${[...meta, ...facts].map(x => `<span>${esc(x)}</span>`).join('')}</p><h1>${items.map(i => esc(i.title)).join(' <em>+</em> ')}</h1>
-<p class="why">${esc(why[0] ?? '')}</p>${pose(lead.kind === 'weights' ? 'press' : poseFor(lead.w))}
+<p class="why">${esc(why[0] ?? '')}</p>${pose(lead.kind === 'weights' ? 'weights' : poseFor(lead.w))}
 ${notes.map(x => `<p class="note2">${esc(x)}${/measure/i.test(x) ? ' <button data-a="body">Add measurements</button>' : ''}</p>`).join('')}
 ${alt ? `<p class="note2">If you feel recovered, ${esc(R.W(alt.slot.alt_catalogue_id)!.title)} is your option today. It's under Swap.</p>` : ''}
 ${hurt.map(x => `<p class="note2">${esc(x)}</p>`).join('')}
